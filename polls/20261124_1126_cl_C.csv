@@ -1,11 +1,11 @@
 candidat,intentions,erreur_sup,erreur_inf
-Nathalie Arthaud,0.5,,
-Jean-Luc Mélenchon,21,,
-Fabien Roussel,2,,
-Marine Tondelier,2.5,,
-Raphaël Glucksmann,11,,
-Édouard Philippe,12,,
-David Lisnard,14,,
-Nicolas Dupont-Aignan,3,,
-Marine Le Pen,31,,
-Éric Zemmour,3,,
+Nathalie Arthaud,0.5,0.37,-0.37
+Jean-Luc Mélenchon,21,2.14,-2.14
+Fabien Roussel,2,0.73,-0.73
+Marine Tondelier,2.5,0.82,-0.82
+Raphaël Glucksmann,11,1.64,-1.64
+Édouard Philippe,12,1.71,-1.71
+David Lisnard,14,1.82,-1.82
+Nicolas Dupont-Aignan,3,0.9,-0.9
+Marine Le Pen,31,2.43,-2.43
+Éric Zemmour,3,0.9,-0.9
