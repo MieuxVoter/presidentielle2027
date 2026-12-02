@@ -28,14 +28,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python check_new_polls.py --create-issues
 
-      - name: Commit counter update
+      - name: Commit seen notices
         if: always()
         run: |
-          if [ -f .last_poll_count ]; then
+          if [ -f .seen_notices ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add .last_poll_count
-            git diff --quiet --cached || git commit -m "🤖 Update poll counter [skip ci]"
+            git add .seen_notices
+            git diff --quiet --cached || git commit -m "🤖 Update seen notices [skip ci]"
             git push || echo "No changes to push"
           fi
 
