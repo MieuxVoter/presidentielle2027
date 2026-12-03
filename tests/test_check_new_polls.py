@@ -28,7 +28,7 @@ def test_run_create_issues_declenche_triage_pour_chaque_issue(monkeypatch):
     catalog = [{"filename": "old.pdf"}, {"filename": "new-1.pdf"}, {"filename": "new-2.pdf"}]
     new_polls = [{"filename": "new-1.pdf"}, {"filename": "new-2.pdf"}]
 
-    monkeypatch.setattr(check_new_polls, "find_new_polls", lambda _limit: (catalog, new_polls))
+    monkeypatch.setattr(check_new_polls, "find_new_polls", lambda _limit: (catalog, {"old.pdf"}, new_polls, []))
     monkeypatch.setattr(check_new_polls, "get_existing_issues", lambda _repo, _token: set())
     monkeypatch.setattr(check_new_polls, "load_template", lambda: object())
 
@@ -45,12 +45,12 @@ def test_run_create_issues_declenche_triage_pour_chaque_issue(monkeypatch):
     )
 
     saved = []
-    monkeypatch.setattr(check_new_polls, "save_poll_count", lambda count: saved.append(count))
+    monkeypatch.setattr(check_new_polls, "save_seen", lambda seen: saved.append(set(seen)))
     monkeypatch.setenv("GITHUB_REF_NAME", "main")
 
     assert check_new_polls.run_create_issues("MieuxVoter/presidentielle2027", "token-test", 10) == 0
     assert dispatched == [(101, "main"), (102, "main")]
-    assert saved == [len(catalog)]
+    assert saved == [{"old.pdf", "new-1.pdf", "new-2.pdf"}]
 
 
 class _FakeResponse:
@@ -149,12 +149,67 @@ def test_filtre_texte_garde_la_notice_si_le_texte_manque(monkeypatch):
     assert check_new_polls.has_vote_intentions(POLL)
 
 
-def test_compteur_avance_si_toutes_les_nouvelles_notices_sont_ecartees(monkeypatch):
-    catalog = [{"filename": "old.pdf"}, {"filename": "new.pdf"}]
-    monkeypatch.setattr(check_new_polls, "find_new_polls", lambda _limit: (catalog, []))
-    monkeypatch.setattr(check_new_polls, "get_last_poll_count", lambda: 1)
-    saved = []
-    monkeypatch.setattr(check_new_polls, "save_poll_count", lambda count: saved.append(count))
+def _catalog(monkeypatch, tmp_path, rows, seen=None, last_count=None):
+    monkeypatch.setattr(check_new_polls, "get_catalog_polls", lambda: rows)
+    monkeypatch.setattr(check_new_polls, "has_vote_intentions", lambda poll: "skip" not in poll["filename"])
+    monkeypatch.setattr(check_new_polls, "SEEN_FILE", tmp_path / ".seen_notices")
+    monkeypatch.setattr(check_new_polls, "LAST_COUNT_FILE", tmp_path / ".last_poll_count")
+    if seen is not None:
+        (tmp_path / ".seen_notices").write_text("\n".join(seen) + "\n", encoding="utf-8")
+    if last_count is not None:
+        (tmp_path / ".last_poll_count").write_text(str(last_count))
+
+
+def _names(polls):
+    return [poll["filename"] for poll in polls]
+
+
+def test_notices_ecartees_marquees_comme_traitees(monkeypatch, tmp_path):
+    rows = [{"filename": "old.pdf"}, {"filename": "skip.pdf"}]
+    _catalog(monkeypatch, tmp_path, rows, seen=["old.pdf"])
 
     assert check_new_polls.run_create_issues("MieuxVoter/presidentielle2027", "token-test", 10) == 0
-    assert saved == [2]
+    assert (tmp_path / ".seen_notices").read_text(encoding="utf-8").split() == ["old.pdf", "skip.pdf"]
+
+
+def test_doublon_ou_notice_reclassee_ne_masque_pas_une_nouvelle_notice(monkeypatch, tmp_path):
+    # Même nombre de lignes qu'avant, mais une nouvelle notice : l'ancien compteur la ratait.
+    rows = [{"filename": "a.pdf", "categorie": "Pres"}, {"filename": "a.pdf", "categorie": ""}, {"filename": "b.pdf"}]
+    _catalog(monkeypatch, tmp_path, rows, seen=["a.pdf", "x.pdf"])
+
+    _catalog_polls, _seen, new_polls, _skipped = check_new_polls.find_new_polls(10)
+    assert _names(new_polls) == ["b.pdf"]
+
+
+def test_amorcage_depuis_l_ancien_compteur(monkeypatch, tmp_path):
+    rows = [
+        {"filename": "pres-1.pdf", "categorie": "Pres"},
+        {"filename": "prim-ancienne.pdf", "categorie": "Prim"},
+        {"filename": "pres-2.pdf", "categorie": "Pres"},
+        {"filename": "pres-3-nouvelle.pdf", "categorie": "Pres"},
+    ]
+    _catalog(monkeypatch, tmp_path, rows, last_count=2)
+
+    _catalog_polls, _seen, new_polls, _skipped = check_new_polls.find_new_polls(10)
+    assert _names(new_polls) == ["pres-3-nouvelle.pdf"]
+
+
+def test_au_dela_de_la_limite_les_notices_attendent_le_prochain_run(monkeypatch, tmp_path):
+    rows = [{"filename": f"n{i}.pdf"} for i in range(3)]
+    _catalog(monkeypatch, tmp_path, rows, seen=["autre.pdf"])
+    monkeypatch.setattr(check_new_polls, "get_existing_issues", lambda _repo, _token: set())
+    monkeypatch.setattr(check_new_polls, "load_template", lambda: object())
+    monkeypatch.setattr(
+        check_new_polls, "create_issue", lambda poll, _repo, _token, _t: {"number": 1, "title": poll["filename"]}
+    )
+    monkeypatch.setattr(check_new_polls, "trigger_llm_triage", lambda *_args: None)
+
+    assert check_new_polls.run_create_issues("MieuxVoter/presidentielle2027", "token-test", 2) == 0
+    _catalog_polls, _seen, new_polls, _skipped = check_new_polls.find_new_polls(10)
+    assert _names(new_polls) == ["n2.pdf"]
+
+
+def test_categories_pdt_et_post_primaire_regardees(monkeypatch):
+    csv_text = "filename,categorie\npres.pdf,Pres\npdt.pdf,\nprim.pdf,Prim\nmun.pdf,Mun\nleg.pdf,Leg\n"
+    monkeypatch.setattr(check_new_polls, "urlopen", lambda _url, timeout=None: _FakeResponse(csv_text))
+    assert _names(check_new_polls.get_catalog_polls()) == ["pres.pdf", "pdt.pdf", "prim.pdf"]

@@ -4,7 +4,9 @@
 
 Le repository surveille automatiquement le [catalogue de la Commission des sondages](https://github.com/MieuxVoter/sondages-commission-index) et crée des issues GitHub pour chaque nouveau sondage présidentiel.
 
-**Principe:** Un compteur (`.last_poll_count`) suit le nombre de sondages déjà traités. Le workflow compare ce compteur avec le nombre total dans le catalogue et crée des issues pour les nouveaux sondages.
+**Principe:** `.seen_notices` liste les noms de fichiers des notices déjà traitées. Le workflow crée une issue pour chaque notice du catalogue absente de cette liste.
+
+Sont regardées les notices classées `Pres`, `Prim` ou sans catégorie (les notices « Pdt. » ou « post-primaire » sont mal classées par le catalogue, voir #330). Le filtre texte écarte celles qui ne contiennent pas d'intentions de vote présidentielles.
 
 ## Comment ça marche
 
@@ -15,10 +17,12 @@ Le workflow ne fait qu'appeler `python check_new_polls.py --create-issues` : tou
 (détection, format des issues, dédoublonnage) vit dans le script, en stdlib uniquement.
 
 - Exécution: tous les jours à 9h UTC (ou manuellement)
-- Lit le compteur dans `.last_poll_count` (ex: 261)
-- Récupère le catalogue (ex: 270 sondages)
-- Crée des issues pour les nouveaux (sondages 262-270)
-- Met à jour le compteur à 270 et le commit
+- Lit `.seen_notices`
+- Récupère le catalogue et garde les notices absentes de la liste
+- Crée une issue pour celles qui passent le filtre texte
+- Ajoute à `.seen_notices` les notices traitées (issue créée, issue déjà ouverte, notice écartée) et le commit
+
+Au premier passage, `.seen_notices` est amorcé depuis l'ancien compteur `.last_poll_count`.
 
 ### 2. Test Local
 ```bash
@@ -61,8 +65,7 @@ schedule:
 ### Limite d'issues par exécution
 Option `--limit` du script (défaut: 10), ou constante `DEFAULT_LIMIT` dans `check_new_polls.py`.
 
-⚠️ Au-delà de cette limite, les sondages excédentaires sont perdus: voir
-[`issue/compteur-plafond-10-issues.md`](../issue/compteur-plafond-10-issues.md).
+Au-delà de cette limite, les notices restantes ne sont pas marquées et passent au run suivant.
 
 ## Déclenchement Manuel
 
@@ -72,10 +75,10 @@ Option `--limit` du script (défaut: 10), ou constante `DEFAULT_LIMIT` dans `che
 ## Workflow Complet
 
 ```
-1. [Auto] Workflow lit .last_poll_count (261)
-2. [Auto] Récupère le catalogue (270 sondages)
-3. [Auto] Crée 9 issues pour sondages 262-270
-4. [Auto] Commit .last_poll_count avec 270
+1. [Auto] Workflow lit .seen_notices
+2. [Auto] Récupère le catalogue
+3. [Auto] Crée une issue par nouvelle notice d'intentions de vote
+4. [Auto] Commit .seen_notices
 5. [Humain] Traite les issues (télécharge PDF, extrait données)
 6. [Humain] Crée polls/<id>.csv et ajoute dans polls.csv
 7. [Auto] Tests valident le format
@@ -86,10 +89,10 @@ Option `--limit` du script (défaut: 10), ou constante `DEFAULT_LIMIT` dans `che
 
 **Pas d'issues créées?**
 - Vérifier les logs du workflow
-- Le compteur est peut-être déjà à jour
+- La notice est peut-être déjà dans `.seen_notices`, ou écartée par le filtre texte (voir le résumé du run)
 
-**Compteur incorrect?**
-- Modifier manuellement `.last_poll_count`
+**Faire repasser une notice?**
+- Retirer sa ligne de `.seen_notices`
 - Commit et push
 
 ---
