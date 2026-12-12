@@ -5,7 +5,7 @@ sondages-commission-index, et création des issues GitHub correspondantes.
 
 Sans option, le script tourne en dry-run et affiche le corps exact des issues
 qui seraient créées. Avec --create-issues (mode CI), il les crée réellement et
-met à jour .last_poll_count.
+ajoute les notices traitées à .seen_notices.
 
 Stdlib uniquement : aucune dépendance à installer.
 """
@@ -29,7 +29,12 @@ BLOB_BASE = f"{CATALOG_REPO_URL}/blob/main/"
 RAW_BASE = f"https://raw.githubusercontent.com/{CATALOG_REPO}/main/"
 
 ROOT = Path(__file__).resolve().parent
-LAST_COUNT_FILE = ROOT / ".last_poll_count"
+LAST_COUNT_FILE = ROOT / ".last_poll_count"  # ancien compteur, lu une seule fois pour amorcer SEEN_FILE
+# Noms des notices déjà traitées (issue créée, issue déjà ouverte ou notice écartée).
+SEEN_FILE = ROOT / ".seen_notices"
+# « Pdt. » ou « post-primaire » dans le nom donnent une catégorie vide ou Prim (#330) :
+# on les regarde aussi, le filtre texte écarte celles sans intentions de vote.
+CATEGORIES = {"Pres", "Prim", ""}
 # Corps des issues, éditable sans toucher au code.
 TEMPLATE_FILE = ROOT / "docs" / "issue_template_nouveau_sondage.md"
 
@@ -71,10 +76,23 @@ def get_last_poll_count():
     return 261  # Default starting count
 
 
-def save_poll_count(count):
-    """Save the current number of polls"""
-    LAST_COUNT_FILE.write_text(str(count))
-    print(f"📝 Updated counter to {count}")
+def _filename(poll):
+    return (poll.get("filename") or "").strip()
+
+
+def load_seen(catalog_polls):
+    """Notices déjà traitées. Premier passage : amorcé depuis l'ancien compteur."""
+    if SEEN_FILE.exists():
+        return set(SEEN_FILE.read_text(encoding="utf-8").split("\n")) - {""}
+    # L'ancien compteur comptait les lignes Pres : les dernières au-delà sont encore à traiter.
+    pres = [poll for poll in catalog_polls if (poll.get("categorie") or "").strip() == "Pres"]
+    pending = pres[get_last_poll_count() :]
+    return {_filename(poll) for poll in catalog_polls} - {_filename(poll) for poll in pending}
+
+
+def save_seen(seen):
+    SEEN_FILE.write_text("\n".join(sorted(seen - {""})) + "\n", encoding="utf-8")
+    print(f"📝 {SEEN_FILE.name}: {len(seen)} notice(s) déjà traitée(s)")
 
 
 def get_catalog_polls():
@@ -89,7 +107,7 @@ def get_catalog_polls():
         return []
 
     reader = csv.DictReader(content.splitlines())
-    return [row for row in reader if (row.get("categorie") or "").strip() == "Pres"]
+    return [row for row in reader if (row.get("categorie") or "").strip() in CATEGORIES]
 
 
 def url_exists(url):
@@ -258,7 +276,7 @@ def trigger_llm_triage(repo, token, issue_number, ref):
 def report_skipped(skipped):
     """Lister les notices écartées par le filtre texte, dans les logs et le résumé du run.
 
-    Une notice écartée ne sera jamais revue (le compteur avance) : on la rend visible pour
+    Une notice écartée ne sera jamais revue (elle passe dans .seen_notices) : on la rend visible pour
     qu'un faux négatif se repère dans le résumé de l'action GitHub.
     """
     if not skipped:
@@ -279,36 +297,38 @@ def report_skipped(skipped):
 
 
 def find_new_polls(limit):
-    """Return (catalog_polls, new_polls) or (polls, []) when nothing is new"""
-    last_count = get_last_poll_count()
-    print(f"📋 Last recorded poll count: {last_count}")
-
+    """Return (catalog_polls, seen, new_polls, skipped)"""
     catalog_polls = get_catalog_polls()
     if not catalog_polls:
-        return [], []
+        return [], set(), [], []
+    seen = load_seen(catalog_polls)
+    print(f"📊 {len(catalog_polls)} notice(s) Pres/Prim/sans catégorie, {len(seen)} déjà traitée(s)")
 
-    current_count = len(catalog_polls)
-    print(f"📊 Current presidential polls in catalog: {current_count}")
+    # Par nom de fichier et non par nombre de lignes : un doublon ou une notice
+    # reclassée dans le catalogue ne masque plus une nouvelle notice.
+    new_polls, names = [], set()
+    for poll in catalog_polls:
+        name = _filename(poll)
+        if name and name not in seen and name not in names:
+            names.add(name)
+            new_polls.append(poll)
+    if not new_polls:
+        print("✅ No new polls detected")
+        return catalog_polls, seen, [], []
 
-    new_poll_count = current_count - last_count
-    if new_poll_count <= 0:
-        print(f"✅ No new polls detected (was {last_count}, now {current_count})")
-        return catalog_polls, []
-
-    print(f"✨ Detected {new_poll_count} new poll(s)")
-    new_polls = catalog_polls[-new_poll_count:]
+    print(f"✨ Detected {len(new_polls)} new poll(s)")
     skipped = [poll for poll in new_polls if not has_vote_intentions(poll)]
     report_skipped(skipped)
     new_polls = [poll for poll in new_polls if poll not in skipped]
     if len(new_polls) > limit:
-        print(f"⚠️  Limiting to the {limit} most recent poll(s)")
+        print(f"⚠️  Limiting to {limit} poll(s), the others wait for the next run")
 
-    return catalog_polls, new_polls
+    return catalog_polls, seen, new_polls, skipped
 
 
 def run_dry_run(repo, limit):
     """Preview the issues that would be created"""
-    catalog_polls, new_polls = find_new_polls(limit)
+    catalog_polls, _seen, new_polls, _skipped = find_new_polls(limit)
     if not catalog_polls:
         print("❌ Failed to fetch catalog or no presidential polls found.")
         return 1
@@ -327,7 +347,6 @@ def run_dry_run(repo, limit):
 
     print(f"{'=' * 70}")
     print("💡 To create them: workflow quotidien, ou Actions → Check for New Presidential Polls")
-    print(f"💾 Counter would go from {get_last_poll_count()} to {len(catalog_polls)}")
     print(f"{'=' * 70}\n")
 
     return 0
@@ -335,24 +354,21 @@ def run_dry_run(repo, limit):
 
 def run_create_issues(repo, token, limit):
     """Create the issues for real (CI mode)"""
-    catalog_polls, new_polls = find_new_polls(limit)
+    catalog_polls, seen, new_polls, skipped = find_new_polls(limit)
     if not catalog_polls:
         return 1
 
+    # Écartées par le filtre texte : listées dans le résumé du run, pas revues ensuite.
+    seen |= {_filename(poll) for poll in skipped}
     if not new_polls:
-        if len(catalog_polls) > get_last_poll_count():
-            # Nouvelles notices, toutes écartées par le filtre texte : on avance le compteur.
-            save_poll_count(len(catalog_polls))
+        save_seen(seen)
         return 0
 
     existing_issue_filenames = get_existing_issues(repo, token)
     print(f"🎫 Found {len(existing_issue_filenames)} open issue(s) already")
 
-    polls_to_create = [
-        poll
-        for poll in new_polls
-        if (filename := (poll.get("filename") or "").strip()) and filename not in existing_issue_filenames
-    ]
+    seen |= {_filename(poll) for poll in new_polls} & existing_issue_filenames
+    polls_to_create = [poll for poll in new_polls if _filename(poll) not in existing_issue_filenames]
     print(f"📝 Will create {len(polls_to_create[:limit])} new issue(s)")
 
     template = load_template()
@@ -363,6 +379,7 @@ def run_create_issues(repo, token, limit):
             issue = create_issue(poll, repo, token, template)
             print(f"✅ Created issue #{issue['number']}: {issue['title']}")
             created_count += 1
+            seen.add(_filename(poll))
         except Exception as e:  # noqa: BLE001 - on veut continuer sur les autres sondages
             print(f"❌ Failed to create issue for {poll.get('filename')}: {e}")
             continue
@@ -372,8 +389,8 @@ def run_create_issues(repo, token, limit):
         except Exception as e:  # noqa: BLE001 - l'issue existe déjà, on ne revient pas en arrière
             print(f"⚠️  Issue #{issue['number']} créée, mais triage non déclenché: {e}")
 
-    if created_count > 0:
-        save_poll_count(len(catalog_polls))
+    # Une création ratée ou au-delà de --limit n'est pas marquée : elle repasse au prochain run.
+    save_seen(seen)
 
     print(f"\n📊 Summary:")
     print(f"  - Current count: {len(catalog_polls)}")
