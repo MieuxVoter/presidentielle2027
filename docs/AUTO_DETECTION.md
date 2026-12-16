@@ -22,8 +22,6 @@ Le workflow ne fait qu'appeler `python check_new_polls.py --create-issues` : tou
 - Crée une issue pour celles qui passent le filtre texte
 - Ajoute à `.seen_notices` les notices traitées (issue créée, issue déjà ouverte, notice écartée) et le commit
 
-Au premier passage, `.seen_notices` est amorcé depuis l'ancien compteur `.last_poll_count`.
-
 ### 2. Test Local
 ```bash
 python check_new_polls.py            # dry-run: affiche le corps exact des issues

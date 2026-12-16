@@ -29,7 +29,6 @@ BLOB_BASE = f"{CATALOG_REPO_URL}/blob/main/"
 RAW_BASE = f"https://raw.githubusercontent.com/{CATALOG_REPO}/main/"
 
 ROOT = Path(__file__).resolve().parent
-LAST_COUNT_FILE = ROOT / ".last_poll_count"  # ancien compteur, lu une seule fois pour amorcer SEEN_FILE
 # Noms des notices déjà traitées (issue créée, issue déjà ouverte ou notice écartée).
 SEEN_FILE = ROOT / ".seen_notices"
 # « Pdt. » ou « post-primaire » dans le nom donnent une catégorie vide ou Prim (#330) :
@@ -69,25 +68,16 @@ VOTE_INTENTION_RE = re.compile(
 )
 
 
-def get_last_poll_count():
-    """Get the last recorded number of polls"""
-    if LAST_COUNT_FILE.exists():
-        return int(LAST_COUNT_FILE.read_text().strip())
-    return 261  # Default starting count
-
-
 def _filename(poll):
     return (poll.get("filename") or "").strip()
 
 
-def load_seen(catalog_polls):
-    """Notices déjà traitées. Premier passage : amorcé depuis l'ancien compteur."""
-    if SEEN_FILE.exists():
-        return set(SEEN_FILE.read_text(encoding="utf-8").split("\n")) - {""}
-    # L'ancien compteur comptait les lignes Pres : les dernières au-delà sont encore à traiter.
-    pres = [poll for poll in catalog_polls if (poll.get("categorie") or "").strip() == "Pres"]
-    pending = pres[get_last_poll_count() :]
-    return {_filename(poll) for poll in catalog_polls} - {_filename(poll) for poll in pending}
+def load_seen():
+    """Notices déjà traitées."""
+    if not SEEN_FILE.exists():
+        # Sans la liste, toutes les notices du catalogue sembleraient nouvelles.
+        raise SystemExit(f"❌ {SEEN_FILE.name} introuvable")
+    return set(SEEN_FILE.read_text(encoding="utf-8").split("\n")) - {""}
 
 
 def save_seen(seen):
@@ -301,7 +291,7 @@ def find_new_polls(limit):
     catalog_polls = get_catalog_polls()
     if not catalog_polls:
         return [], set(), [], []
-    seen = load_seen(catalog_polls)
+    seen = load_seen()
     print(f"📊 {len(catalog_polls)} notice(s) Pres/Prim/sans catégorie, {len(seen)} déjà traitée(s)")
 
     # Par nom de fichier et non par nombre de lignes : un doublon ou une notice

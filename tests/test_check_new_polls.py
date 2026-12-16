@@ -149,15 +149,12 @@ def test_filtre_texte_garde_la_notice_si_le_texte_manque(monkeypatch):
     assert check_new_polls.has_vote_intentions(POLL)
 
 
-def _catalog(monkeypatch, tmp_path, rows, seen=None, last_count=None):
+def _catalog(monkeypatch, tmp_path, rows, seen=None):
     monkeypatch.setattr(check_new_polls, "get_catalog_polls", lambda: rows)
     monkeypatch.setattr(check_new_polls, "has_vote_intentions", lambda poll: "skip" not in poll["filename"])
     monkeypatch.setattr(check_new_polls, "SEEN_FILE", tmp_path / ".seen_notices")
-    monkeypatch.setattr(check_new_polls, "LAST_COUNT_FILE", tmp_path / ".last_poll_count")
     if seen is not None:
         (tmp_path / ".seen_notices").write_text("\n".join(seen) + "\n", encoding="utf-8")
-    if last_count is not None:
-        (tmp_path / ".last_poll_count").write_text(str(last_count))
 
 
 def _names(polls):
@@ -181,17 +178,12 @@ def test_doublon_ou_notice_reclassee_ne_masque_pas_une_nouvelle_notice(monkeypat
     assert _names(new_polls) == ["b.pdf"]
 
 
-def test_amorcage_depuis_l_ancien_compteur(monkeypatch, tmp_path):
-    rows = [
-        {"filename": "pres-1.pdf", "categorie": "Pres"},
-        {"filename": "prim-ancienne.pdf", "categorie": "Prim"},
-        {"filename": "pres-2.pdf", "categorie": "Pres"},
-        {"filename": "pres-3-nouvelle.pdf", "categorie": "Pres"},
-    ]
-    _catalog(monkeypatch, tmp_path, rows, last_count=2)
+def test_sans_seen_notices_le_script_s_arrete(monkeypatch, tmp_path):
+    # Sans la liste, tout le catalogue semblerait nouveau : on s'arrête plutôt que de créer des centaines d'issues.
+    _catalog(monkeypatch, tmp_path, [{"filename": "a.pdf"}])
 
-    _catalog_polls, _seen, new_polls, _skipped = check_new_polls.find_new_polls(10)
-    assert _names(new_polls) == ["pres-3-nouvelle.pdf"]
+    with pytest.raises(SystemExit):
+        check_new_polls.find_new_polls(10)
 
 
 def test_au_dela_de_la_limite_les_notices_attendent_le_prochain_run(monkeypatch, tmp_path):
