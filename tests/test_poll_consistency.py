@@ -51,6 +51,11 @@ CHECKED_SUM_ANOMALIES = {
     "20261112_1117_yg_B": 101,
     "20261112_1117_yg_C": 101,
     "20261112_1117_yg_E": 102,
+    # YouGov / Le HuffPost, notice 10436 : scores publiés arrondis à l'entier.
+    "20261209_1215_yg_A": 101,
+    "20261209_1215_yg_D": 101,
+    "20261209_1215_yg_E": 101,
+    "20261209_1215_yg_F": 99,
 }
 
 IGNORED_SUM_ANOMALIES = {
