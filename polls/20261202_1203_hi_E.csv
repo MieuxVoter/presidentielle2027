@@ -1,14 +1,14 @@
 candidat,intentions,erreur_sup,erreur_inf
-Nathalie Arthaud,1,,
-Jean-Luc Mélenchon,17,,
-Fabien Roussel,2,,
-Marine Tondelier,1,,
-Raphaël Glucksmann,11,,
-Gabriel Attal,6,,
-Dominique de Villepin,2,,
-David Lisnard,16,,
-Bruno Retailleau,5,,
-Nicolas Dupont-Aignan,1,,
-Marine Le Pen,33,,
-Éric Zemmour,4,,
-Teddy Riner,1,,
+Nathalie Arthaud,1,0.52,-0.52
+Jean-Luc Mélenchon,17,1.96,-1.96
+Fabien Roussel,2,0.73,-0.73
+Marine Tondelier,1,0.52,-0.52
+Raphaël Glucksmann,11,1.63,-1.63
+Gabriel Attal,6,1.24,-1.24
+Dominique de Villepin,2,0.73,-0.73
+David Lisnard,16,1.92,-1.92
+Bruno Retailleau,5,1.14,-1.14
+Nicolas Dupont-Aignan,1,0.52,-0.52
+Marine Le Pen,33,2.46,-2.46
+Éric Zemmour,4,1.02,-1.02
+Teddy Riner,1,0.52,-0.52
